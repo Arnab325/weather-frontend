@@ -1,0 +1,164 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+  --bg-overlay-top: rgba(255, 255, 255, 0.35);
+  --bg-overlay-bottom: rgba(255, 255, 255, 0.70);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+    --bg-overlay-top: rgba(10, 10, 10, 0.35);
+    --bg-overlay-bottom: rgba(10, 10, 10, 0.78);
+  }
+}
+
+::selection {
+  background: rgba(59, 130, 246, 0.25);
+}
+
+body {
+  position: relative;
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Background image layer */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background-image: url("/images/background.png");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transform: scale(1.02);
+  filter: saturate(1.12) contrast(1.05);
+}
+
+/* Readability overlays + color wash */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, var(--bg-overlay-top), var(--bg-overlay-bottom)),
+    radial-gradient(1200px 700px at 15% 5%, rgba(59, 130, 246, 0.16), transparent 60%),
+    radial-gradient(900px 600px at 85% 20%, rgba(168, 85, 247, 0.14), transparent 55%),
+    radial-gradient(900px 700px at 50% 100%, rgba(20, 184, 166, 0.12), transparent 60%);
+}
+
+/* Smooth typography + nicer rendering for numeric dashboards */
+html {
+  text-rendering: optimizeLegibility;
+}
+
+/* Subtle scrollbar in modern browsers */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.25) transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  * {
+    scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+  }
+}
+
+/* Weather scene animations (respects reduced motion) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes floatSlow {
+    0% {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(0, -6px, 0);
+    }
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes drift {
+    0% {
+      transform: translate3d(-12%, 0, 0);
+    }
+    100% {
+      transform: translate3d(112%, 0, 0);
+    }
+  }
+
+  @keyframes spinSoft {
+    0% {
+      transform: rotate(0deg);
+    }
+    100% {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes twinkle {
+    0%,
+    100% {
+      opacity: 0.35;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.9;
+      transform: scale(1.15);
+    }
+  }
+
+  .ws-float {
+    animation: floatSlow 5.5s ease-in-out infinite;
+  }
+  .ws-spin {
+    animation: spinSoft 18s linear infinite;
+  }
+  .ws-drift-1 {
+    animation: drift 34s linear infinite;
+  }
+  .ws-drift-2 {
+    animation: drift 44s linear infinite;
+  }
+  .ws-twinkle {
+    animation: twinkle 3.2s ease-in-out infinite;
+  }
+
+  @keyframes meteor {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 0, 0) rotate(-20deg);
+    }
+    8% {
+      opacity: 1;
+    }
+    45% {
+      opacity: 1;
+      transform: translate3d(-260px, 260px, 0) rotate(-20deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(-360px, 360px, 0) rotate(-20deg);
+    }
+  }
+
+  .ws-meteor {
+    animation: meteor 3.8s ease-in-out infinite;
+  }
+}

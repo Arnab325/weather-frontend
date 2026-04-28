@@ -7,6 +7,10 @@ type BackendPredictResponse = {
     humidity_pct: number;
     pressure_hPa: number;
     cloud_cover_pct: number;
+    wind_speed_ms?: number;
+    wind_direction_deg?: number;
+    dew_point_C?: number;
+    solar_radiation_Wm2?: number;
   };
   rain?: {
     "probability_%": number;
@@ -22,6 +26,14 @@ type BackendPredictResponse = {
   air_pollution?: {
     score: number;
     category: string;
+  };
+  air_gases?: {
+    co: number;
+    no2: number;
+    o3: number;
+    so2: number;
+    pm2_5: number;
+    pm10: number;
   };
   error?: string;
 };

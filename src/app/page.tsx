@@ -3,7 +3,7 @@
 export default function Home() {
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-10 border-b border-black/5 bg-white/55 backdrop-blur supports-[backdrop-filter]:bg-white/40 dark:border-white/10 dark:bg-black/30">
+      <header className="sticky top-0 z-10 border-b border-black/5 bg-sky-200/95 backdrop-blur supports-[backdrop-filter]:bg-sky-200/70 dark:border-white/10 dark:bg-sky-900/30">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex flex-col">
             <span className="text-sm font-semibold tracking-tight text-black/90 dark:text-white/90">
@@ -27,7 +27,8 @@ export default function Home() {
       </main>
 
       <footer className="border-t border-black/5 py-6 text-center text-xs text-black/50 dark:border-white/10 dark:text-white/50">
-        Built with Next.js. Powered by your climate prediction API.
+        <div>Built with Next.js. Powered by your climate prediction API.</div>
+        <div className="mt-1">Developed by Arnab325.</div>
       </footer>
     </div>
   );
@@ -36,20 +37,42 @@ export default function Home() {
 import { WeatherIcon } from "@/components/WeatherIcon";
 import { formatHumidityPct, formatTemperatureC } from "@/lib/format";
 import { getWeatherCodeInfo } from "@/lib/weatherCodes";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type PredictResponse = {
   city: string;
+  location?: {
+    lat: number;
+    lon: number;
+  };
   current_weather?: {
     temperature_C: number;
+    feels_like_C?: number;
     humidity_pct: number;
     pressure_hPa: number;
     cloud_cover_pct: number;
+    wind?: {
+      speed_ms?: number;
+      direction_deg?: number;
+    };
+    dew_point_C?: number;
+    visibility_km?: number;
+    uv_index?: number;
+    precip_mm?: number;
+    solar_radiation_Wm2?: number;
   };
   rain?: { "probability_%": number; prediction: number };
   thunderstorm?: { "probability_%": number };
   heat_risk?: { score: number; level: string };
   air_pollution?: { score: number; category: string };
+  air_gases?: {
+    co: number;
+    no2: number;
+    o3: number;
+    so2: number;
+    pm2_5: number;
+    pm10: number;
+  };
 };
 
 function safeNumber(value: unknown): number | null {
@@ -86,31 +109,31 @@ function severityClasses(sev: RiskSeverity): { border: string; bg: string; text:
   switch (sev) {
     case "low":
       return {
-        border: "border-emerald-500/20 dark:border-emerald-400/20",
-        bg: "bg-emerald-500/10 dark:bg-emerald-400/10",
-        text: "text-emerald-900 dark:text-emerald-100",
-        badge: "bg-emerald-500/15 text-emerald-900 dark:bg-emerald-400/15 dark:text-emerald-100",
+        border: "border-emerald-600/30 dark:border-emerald-500/25",
+        bg: "bg-emerald-600/20 dark:bg-emerald-400/20",
+        text: "text-emerald-950 dark:text-emerald-100",
+        badge: "bg-emerald-600/20 text-emerald-950 dark:bg-emerald-400/20 dark:text-emerald-100",
       };
     case "med":
       return {
-        border: "border-amber-500/25 dark:border-amber-400/25",
-        bg: "bg-amber-500/10 dark:bg-amber-400/10",
+        border: "border-amber-600/30 dark:border-amber-500/25",
+        bg: "bg-amber-600/20 dark:bg-amber-400/20",
         text: "text-amber-950 dark:text-amber-100",
-        badge: "bg-amber-500/15 text-amber-950 dark:bg-amber-400/15 dark:text-amber-100",
+        badge: "bg-amber-600/20 text-amber-950 dark:bg-amber-400/20 dark:text-amber-100",
       };
     case "high":
       return {
-        border: "border-rose-500/25 dark:border-rose-400/25",
-        bg: "bg-rose-500/10 dark:bg-rose-400/10",
+        border: "border-rose-600/30 dark:border-rose-500/25",
+        bg: "bg-rose-600/20 dark:bg-rose-400/20",
         text: "text-rose-950 dark:text-rose-100",
-        badge: "bg-rose-500/15 text-rose-950 dark:bg-rose-400/15 dark:text-rose-100",
+        badge: "bg-rose-600/20 text-rose-950 dark:bg-rose-400/20 dark:text-rose-100",
       };
     default:
       return {
         border: "border-black/5 dark:border-white/10",
         bg: "bg-white/60 dark:bg-white/5",
         text: "text-black/80 dark:text-white/85",
-        badge: "bg-black/5 text-black/70 dark:bg-white/10 dark:text-white/80",
+        badge: "bg-sky-1000/10 text-sky-900/70 dark:bg-white/10 dark:text-white/80",
       };
   }
 }
@@ -120,13 +143,14 @@ function WeatherApp() {
   const [data, setData] = useState<PredictResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const queryRef = useRef(query);
 
   const currentInfo = useMemo(() => {
     // Backend response doesn't include a weather code, so we show a neutral label.
     return data ? getWeatherCodeInfo(2) : null;
   }, [data]);
 
-  async function runSearch(city: string) {
+  const runSearch = useCallback(async (city: string) => {
     setError(null);
     setIsLoading(true);
 
@@ -149,12 +173,20 @@ function WeatherApp() {
     } finally {
       setIsLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    void runSearch("Kolkata");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    queryRef.current = query;
+  }, [query]);
+
+  useEffect(() => {
+    void runSearch(queryRef.current);
+    const interval = setInterval(() => {
+      void runSearch(queryRef.current);
+    }, 60_000);
+
+    return () => clearInterval(interval);
+  }, [runSearch]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -163,7 +195,7 @@ function WeatherApp() {
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="relative overflow-hidden rounded-3xl border border-black/10 bg-white/40 p-4 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-black/30 dark:ring-white/10 sm:p-6">
+      <section className="relative overflow-hidden rounded-3xl border border-black/10 bg-sky-200/90 p-4 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
         <div className="pointer-events-none absolute inset-0 opacity-70">
           <div className="absolute -top-28 -left-24 h-72 w-72 rounded-full bg-blue-500/10 blur-3xl" />
           <div className="absolute -top-24 -right-28 h-72 w-72 rounded-full bg-fuchsia-500/10 blur-3xl" />
@@ -185,7 +217,7 @@ function WeatherApp() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="e.g. Kolkata, London, Tokyo"
-                className="w-full rounded-2xl border border-black/10 bg-white/75 px-4 py-3 text-sm text-black shadow-sm outline-none transition focus:border-black/20 focus:ring-4 focus:ring-black/10 dark:border-white/15 dark:bg-black/40 dark:text-white dark:focus:border-white/25 dark:focus:ring-white/15"
+                className="w-full rounded-2xl border border-black/10 bg-sky-200/95 px-4 py-3 text-sm text-black shadow-sm outline-none transition focus:border-black/20 focus:ring-4 focus:ring-black/10 dark:border-white/15 dark:bg-sky-900/40 dark:text-white dark:focus:border-white/25 dark:focus:ring-white/15"
                 required
                 minLength={2}
                 inputMode="search"
@@ -211,7 +243,7 @@ function WeatherApp() {
                   setQuery(c);
                   void runSearch(c);
                 }}
-                className="rounded-full border border-black/10 bg-white/50 px-3 py-1.5 text-xs font-medium text-black/80 shadow-sm transition hover:-translate-y-0.5 hover:bg-white/80 hover:text-black dark:border-white/15 dark:bg-white/8 dark:text-white/80 dark:hover:bg-white/14 dark:hover:text-white"
+                className="rounded-full border border-black/10 bg-sky-200/80 px-3 py-1.5 text-xs font-medium text-black/80 shadow-sm transition hover:-translate-y-0.5 hover:bg-sky-200/95 hover:text-black dark:border-white/15 dark:bg-white/8 dark:text-white/80 dark:hover:bg-white/14 dark:hover:text-white"
               >
                 {c}
               </button>
@@ -229,7 +261,7 @@ function WeatherApp() {
       {data ? (
         <section className="grid gap-4 lg:grid-cols-5">
           <div className="lg:col-span-3">
-            <div className="relative overflow-hidden rounded-3xl border border-black/10 bg-white/40 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-black/30 dark:ring-white/10 sm:p-6">
+            <div className="relative overflow-hidden rounded-3xl border border-black/10 bg-sky-200/90 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
               <WeatherScene cloudCoverPct={data.current_weather?.cloud_cover_pct ?? null} />
               <div className="relative z-10 flex items-start justify-between gap-4">
                 <div className="min-w-0">
@@ -242,14 +274,19 @@ function WeatherApp() {
                   <div className="mt-1 text-sm text-black/60 dark:text-white/60">
                     {currentInfo?.label}
                   </div>
+                  {data.location ? (
+                    <div className="mt-1 text-xs text-black/50 dark:text-white/50">
+                      {`Lat ${data.location.lat.toFixed(2)}, Lon ${data.location.lon.toFixed(2)}`}
+                    </div>
+                  ) : null}
                 </div>
 
-                <div className="rounded-2xl border border-black/5 bg-white/60 p-3 shadow-sm dark:border-white/10 dark:bg-white/5">
+                  <div className="rounded-2xl border border-black/10 bg-sky-200/95 p-3 shadow-sm dark:border-white/10 dark:bg-sky-900/10">
                   <WeatherIcon code={2} className="h-9 w-9 text-black/70 dark:text-white/80" />
                 </div>
               </div>
 
-              <div className="relative z-10 mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="relative z-10 mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <Metric
                   label="Temperature"
                   value={
@@ -282,12 +319,64 @@ function WeatherApp() {
                       : `${Math.round(data.current_weather!.cloud_cover_pct)}%`
                   }
                 />
+                <WindMetric
+                  windSpeedMs={safeNumber(data.current_weather?.wind?.speed_ms)}
+                  windDirectionDeg={safeNumber(data.current_weather?.wind?.direction_deg)}
+                />
+                <Metric
+                  label="Dew point"
+                  value={
+                    safeNumber(data.current_weather?.dew_point_C) === null
+                      ? "—"
+                      : formatTemperatureC(data.current_weather!.dew_point_C!)
+                  }
+                />
+                <Metric
+                  label="Feels like"
+                  value={
+                    safeNumber(data.current_weather?.feels_like_C) === null
+                      ? "—"
+                      : formatTemperatureC(data.current_weather!.feels_like_C!)
+                  }
+                />
+                <Metric
+                  label="Visibility"
+                  value={
+                    safeNumber(data.current_weather?.visibility_km) === null
+                      ? "—"
+                      : `${data.current_weather!.visibility_km!.toFixed(1)} km`
+                  }
+                />
+                <Metric
+                  label="UV index"
+                  value={
+                    safeNumber(data.current_weather?.uv_index) === null
+                      ? "—"
+                      : data.current_weather!.uv_index!.toFixed(1)
+                  }
+                />
+                <Metric
+                  label="Precipitation"
+                  value={
+                    safeNumber(data.current_weather?.precip_mm) === null
+                      ? "—"
+                      : `${data.current_weather!.precip_mm!.toFixed(1)} mm`
+                  }
+                />
+                <Metric
+                  label="Solar radiation"
+                  value={
+                    safeNumber(data.current_weather?.solar_radiation_Wm2) === null
+                      ? "—"
+                      : `${data.current_weather!.solar_radiation_Wm2!.toFixed(0)} W/m²`
+                  }
+                />
               </div>
             </div>
           </div>
 
           <div className="lg:col-span-2">
-            <div className="rounded-3xl border border-black/10 bg-white/40 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-black/30 dark:ring-white/10 sm:p-6">
+            <div className="rounded-3xl border border-black/10 bg-white/40 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
               <div className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
                 Predicted risk
               </div>
@@ -302,7 +391,7 @@ function WeatherApp() {
                   value={
                     safeNumber(data.rain?.["probability_%"]) === null
                       ? "—"
-                      : `${data.rain!["probability_%"].toFixed(2)}% (pred: ${data.rain?.prediction ?? 0})`
+                      : `${data.rain!["probability_%"].toFixed(2)}% · ${data.rain?.prediction === 1 ? "Likely" : "Unlikely"}`
                   }
                 />
                 <RiskRow
@@ -338,17 +427,40 @@ function WeatherApp() {
                 />
               </div>
             </div>
+
+            <div className="mt-4 rounded-3xl border border-black/10 bg-sky-200/90 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/10 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
+                    Gas limits
+                  </div>
+                  <div className="mt-1 text-sm text-black/60 dark:text-white/60">
+                    Live pollutant readings with simple thresholds.
+                  </div>
+                </div>
+                <Legend />
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-2">
+                <GasRow name="CO" unit="µg/m³" value={safeNumber(data.air_gases?.co)} thresholds={{ greenMax: 4400, yellowMax: 9400 }} />
+                <GasRow name="NO₂" unit="µg/m³" value={safeNumber(data.air_gases?.no2)} thresholds={{ greenMax: 53, yellowMax: 100 }} />
+                <GasRow name="O₃" unit="µg/m³" value={safeNumber(data.air_gases?.o3)} thresholds={{ greenMax: 100, yellowMax: 160 }} />
+                <GasRow name="SO₂" unit="µg/m³" value={safeNumber(data.air_gases?.so2)} thresholds={{ greenMax: 35, yellowMax: 75 }} />
+                <GasRow name="PM2.5" unit="µg/m³" value={safeNumber(data.air_gases?.pm2_5)} thresholds={{ greenMax: 12, yellowMax: 35.4 }} />
+                <GasRow name="PM10" unit="µg/m³" value={safeNumber(data.air_gases?.pm10)} thresholds={{ greenMax: 54, yellowMax: 154 }} />
+              </div>
+            </div>
           </div>
         </section>
       ) : (
-        <section className="rounded-3xl border border-dashed border-black/10 bg-white/40 p-10 text-center text-sm text-black/50 shadow-sm backdrop-blur dark:border-white/15 dark:bg-white/5 dark:text-white/50">
+        <div className="rounded-3xl border border-dashed border-black/10 bg-sky-200/90 p-10 text-center text-sm text-black/60 shadow-sm backdrop-blur dark:border-white/15 dark:bg-sky-900/15 dark:text-white/50">
           <div className="mx-auto max-w-md">
             <div className="text-sm font-medium text-black/70 dark:text-white/70">Ready when you are.</div>
             <div className="mt-1 text-xs text-black/50 dark:text-white/50">
               Try “Kolkata” or click a quick city chip above.
             </div>
           </div>
-        </section>
+        </div>
       )}
     </div>
   );
@@ -356,11 +468,60 @@ function WeatherApp() {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-black/15 hover:bg-white/75 hover:shadow-md dark:border-white/15 dark:bg-black/25 dark:hover:border-white/25 dark:hover:bg-black/35">
+    <div className="rounded-2xl border border-black/10 bg-sky-200/95 p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-black/15 hover:bg-sky-200/95 hover:shadow-md dark:border-white/15 dark:bg-sky-900/25 dark:hover:border-white/25 dark:hover:bg-sky-900/35">
       <div className="text-[11px] font-medium uppercase tracking-wide text-black/45 dark:text-white/45">
         {label}
       </div>
       <div className="mt-1 text-sm font-semibold tabular-nums text-black/80 dark:text-white/85">{value}</div>
+    </div>
+  );
+}
+
+function directionCompassLabel(deg: number): string {
+  const directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return directions[Math.round(deg / 45) % 8];
+}
+
+function WindMetric({
+  windSpeedMs,
+  windDirectionDeg,
+}: {
+  windSpeedMs: number | null;
+  windDirectionDeg: number | null;
+}) {
+  const speed = windSpeedMs === null ? null : Math.max(0, windSpeedMs);
+  const kmh = speed === null ? null : speed * 3.6;
+  const dir = windDirectionDeg === null ? null : ((windDirectionDeg % 360) + 360) % 360;
+  const label = dir === null ? "—" : directionCompassLabel(dir);
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-black/10 bg-sky-200/95 p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-black/15 hover:bg-sky-300/95 hover:shadow-md dark:border-white/15 dark:bg-sky-900/25 dark:hover:border-white/25 dark:hover:bg-sky-900/35">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-medium uppercase tracking-wide text-black/45 dark:text-white/45">Wind</div>
+          <div className="mt-1 text-sm font-semibold tabular-nums text-black/80 dark:text-white/85">
+            {kmh === null ? "—" : `${kmh.toFixed(1)} km/h`}
+          </div>
+          <div className="text-xs text-black/45 dark:text-white/45">
+            {dir === null ? "No data" : `${label} • ${Math.round(dir)}°`}
+          </div>
+        </div>
+
+        <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-black/10 bg-sky-200/80 text-sky-900/70 shadow-sm dark:border-white/15 dark:bg-sky-900/10 dark:text-white/70">
+          <span className="absolute top-2 text-[10px] text-black/50 dark:text-white/50">N</span>
+          <span className="absolute right-2 text-[10px] text-black/50 dark:text-white/50">E</span>
+          <span className="absolute bottom-2 text-[10px] text-black/50 dark:text-white/50">S</span>
+          <span className="absolute left-2 text-[10px] text-black/50 dark:text-white/50">W</span>
+
+          <span
+            className="ws-wind-sway inline-flex h-6 w-6 items-center justify-center rounded-full bg-sky-600/15 text-xl text-sky-900 dark:bg-white/10 dark:text-white/80"
+            style={dir === null ? undefined : ({ ["--wind-deg" as never]: `${dir}deg` } as React.CSSProperties)}
+            aria-hidden="true"
+          >
+            ▲
+          </span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -417,8 +578,12 @@ function WeatherScene({ cloudCoverPct }: { cloudCoverPct: number | null }) {
         <>
           <div className="absolute inset-0 bg-gradient-to-r from-orange-400/12 via-rose-400/10 to-sky-400/10 dark:from-orange-300/10 dark:via-fuchsia-300/8 dark:to-sky-300/8" />
           <div className="ws-float absolute -bottom-20 -left-20 h-56 w-56 rounded-full bg-orange-300/25 blur-3xl dark:bg-orange-300/14" />
-          <div className="ws-float absolute bottom-8 left-10 h-16 w-16 rounded-full bg-orange-300/65 shadow-[0_0_70px_rgba(251,146,60,0.38)] dark:bg-orange-200/50 dark:shadow-[0_0_80px_rgba(251,146,60,0.22)]" />
-          <div className="ws-spin absolute bottom-2 left-2 h-32 w-32 rounded-full border border-orange-400/20 dark:border-orange-200/12" />
+          <div className="absolute bottom-12 left-10 flex h-28 w-28 items-center justify-center rounded-full bg-orange-300/20 shadow-[0_0_80px_rgba(251,146,60,0.25)] dark:bg-orange-300/12">
+            <div className="ws-sun-halo absolute inset-0 rounded-full bg-white/10" />
+            <div className="ws-sun-pulse relative h-16 w-16 rounded-full bg-orange-300 shadow-[0_0_50px_rgba(251,146,60,0.35)]" />
+          </div>
+          <div className="absolute bottom-6 left-12 h-40 w-40 animate-sun-ray-slow rounded-full border border-orange-300/20 dark:border-orange-200/10" />
+          <div className="absolute bottom-8 left-14 h-36 w-36 animate-sun-ray rounded-full border border-orange-300/25 dark:border-orange-200/15" />
         </>
       ) : null}
 
@@ -426,8 +591,12 @@ function WeatherScene({ cloudCoverPct }: { cloudCoverPct: number | null }) {
         <>
           <div className="absolute inset-0 bg-gradient-to-r from-sky-400/10 via-blue-400/8 to-fuchsia-400/8 dark:from-sky-300/10 dark:via-blue-300/8 dark:to-fuchsia-300/8" />
           <div className="ws-float absolute -top-12 -right-12 h-44 w-44 rounded-full bg-amber-300/22 blur-3xl dark:bg-amber-300/14" />
-          <div className="ws-float absolute top-6 right-10 h-16 w-16 rounded-full bg-amber-300/65 shadow-[0_0_65px_rgba(251,191,36,0.35)] dark:bg-amber-200/50 dark:shadow-[0_0_75px_rgba(251,191,36,0.20)]" />
-          <div className="ws-spin absolute top-0 right-4 h-28 w-28 rounded-full border border-amber-400/22 dark:border-amber-200/12" />
+          <div className="absolute top-8 right-12 flex h-24 w-24 items-center justify-center rounded-full bg-amber-300/30 shadow-[0_0_90px_rgba(251,191,36,0.30)] dark:bg-amber-200/15">
+            <div className="ws-sun-halo absolute inset-0 rounded-full bg-white/10" />
+            <div className="ws-sun-pulse relative h-14 w-14 rounded-full bg-amber-300 shadow-[0_0_70px_rgba(251,191,36,0.45)]" />
+          </div>
+          <div className="absolute top-4 right-10 h-40 w-40 animate-sun-ray-slow rounded-full border border-amber-300/20 dark:border-amber-200/10" />
+          <div className="absolute top-6 right-10 h-32 w-32 animate-sun-ray rounded-full border border-amber-300/20 dark:border-amber-200/15" />
         </>
       ) : null}
 
@@ -435,16 +604,21 @@ function WeatherScene({ cloudCoverPct }: { cloudCoverPct: number | null }) {
         <>
           <div className="absolute inset-0 bg-gradient-to-l from-fuchsia-500/10 via-rose-500/10 to-amber-400/12 dark:from-fuchsia-300/10 dark:via-rose-300/10 dark:to-amber-300/10" />
           <div className="ws-float absolute -bottom-24 -right-24 h-64 w-64 rounded-full bg-rose-400/18 blur-3xl dark:bg-rose-300/12" />
-          <div className="ws-float absolute bottom-10 right-12 h-14 w-14 rounded-full bg-amber-300/55 shadow-[0_0_70px_rgba(244,63,94,0.22)] dark:bg-amber-200/45 dark:shadow-[0_0_80px_rgba(244,63,94,0.18)]" />
-          <div className="ws-spin absolute bottom-2 right-4 h-28 w-28 rounded-full border border-rose-400/18 dark:border-rose-200/10" />
+          <div className="absolute bottom-12 right-10 flex h-20 w-20 items-center justify-center rounded-full bg-rose-300/20 shadow-[0_0_75px_rgba(244,63,94,0.22)] dark:bg-rose-300/12">
+            <div className="ws-sun-halo absolute inset-0 rounded-full bg-white/10" />
+            <div className="ws-sun-pulse relative h-12 w-12 rounded-full bg-amber-300 shadow-[0_0_55px_rgba(244,63,94,0.25)]" />
+          </div>
+          <div className="absolute bottom-6 right-8 h-34 w-34 animate-sun-ray-slow rounded-full border border-rose-300/20 dark:border-rose-200/10" />
+          <div className="absolute bottom-8 right-8 h-28 w-28 animate-sun-ray rounded-full border border-rose-300/20 dark:border-rose-200/15" />
         </>
       ) : null}
 
       {variant === "cloudy" ? (
         <>
-          <Cloud className="ws-drift-1 absolute top-10 -left-40 opacity-70" />
-          <Cloud className="ws-drift-2 absolute top-20 -left-64 opacity-55" />
-          <Cloud className="ws-drift-2 absolute top-2 -left-80 opacity-35 scale-75" />
+          <Cloud className="ws-cloud-drift-1 absolute top-10 -left-40 opacity-70" />
+          <Cloud className="ws-cloud-drift-2 absolute top-20 -left-64 opacity-55" />
+          <Cloud className="ws-cloud-drift-3 absolute top-2 -left-80 opacity-35 scale-75" />
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-100/10 via-slate-200/5 to-transparent dark:from-slate-900/30 dark:via-slate-900/10 dark:to-transparent" />
         </>
       ) : null}
 
@@ -492,6 +666,103 @@ function Meteor({ className }: { className?: string }) {
   return (
     <div className={["h-0.5 w-28 origin-top-right -rotate-[20deg] blur-[0.2px]", className ?? ""].join(" ")}>
       <div className="h-full w-full rounded-full bg-gradient-to-l from-white/0 via-white/60 to-white/95 shadow-[0_0_22px_rgba(255,255,255,0.22)]" />
+    </div>
+  );
+}
+
+type GasThresholds = { greenMax: number; yellowMax: number };
+type GasBand = "green" | "yellow" | "red" | "unknown";
+
+function gasBand(value: number | null, thresholds: GasThresholds): GasBand {
+  if (value === null) return "unknown";
+  if (value <= thresholds.greenMax) return "green";
+  if (value <= thresholds.yellowMax) return "yellow";
+  return "red";
+}
+
+function bandStyles(band: GasBand) {
+  switch (band) {
+    case "green":
+      return {
+        dot: "bg-emerald-700",
+        pill: "bg-emerald-700/25 text-emerald-950 dark:bg-emerald-400/25 dark:text-emerald-100",
+        row: "border-emerald-700/30 dark:border-emerald-400/30",
+      };
+    case "yellow":
+      return {
+        dot: "bg-amber-700",
+        pill: "bg-amber-700/25 text-amber-950 dark:bg-amber-400/25 dark:text-amber-100",
+        row: "border-amber-700/30 dark:border-amber-400/30",
+      };
+    case "red":
+      return {
+        dot: "bg-rose-700",
+        pill: "bg-rose-700/25 text-rose-950 dark:bg-rose-400/25 dark:text-rose-100",
+        row: "border-rose-700/30 dark:border-rose-400/30",
+      };
+    default:
+      return {
+        dot: "bg-sky-1000/30 dark:bg-white/25",
+        pill: "bg-sky-1000/10 text-sky-900/70 dark:bg-white/10 dark:text-white/70",
+        row: "border-black/5 dark:border-white/10",
+      };
+  }
+}
+
+function GasRow({
+  name,
+  value,
+  unit,
+  thresholds,
+}: {
+  name: string;
+  value: number | null;
+  unit: string;
+  thresholds: GasThresholds;
+}) {
+  const band = gasBand(value, thresholds);
+  const s = bandStyles(band);
+
+  return (
+    <div
+      className={[
+        "flex items-center justify-between gap-3 rounded-2xl border border-black/10 bg-sky-200/95 px-3 py-2 shadow-sm dark:bg-sky-900/20",
+        s.row,
+      ].join(" ")}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span className={["h-2.5 w-2.5 shrink-0 rounded-full", s.dot].join(" ")} aria-hidden="true" />
+        <div className="min-w-0 text-xs font-semibold tracking-wide text-black/75 dark:text-white/80">{name}</div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span className={["rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide", s.pill].join(" ")}>
+          {band === "unknown" ? "—" : band}
+        </span>
+        <div className="text-sm font-semibold tabular-nums text-black/80 dark:text-white/85">
+          {value === null ? "—" : value.toFixed(2)}{" "}
+          <span className="text-xs font-medium text-black/45 dark:text-white/45">{unit}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Legend() {
+  return (
+    <div className="flex items-center gap-2 text-[11px] font-medium text-black/70 dark:text-white/70">
+      <span className="inline-flex items-center gap-1">
+        <span className="h-2 w-2 rounded-full bg-emerald-700" aria-hidden="true" />
+        Green
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="h-2 w-2 rounded-full bg-amber-700" aria-hidden="true" />
+        Yellow
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="h-2 w-2 rounded-full bg-rose-700" aria-hidden="true" />
+        Red
+      </span>
     </div>
   );
 }

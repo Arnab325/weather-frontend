@@ -47,16 +47,36 @@ function asNonEmptyString(value: string | null): string | null {
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const city = asNonEmptyString(searchParams.get("city"));
+  const latParam = searchParams.get("lat");
+  const lonParam = searchParams.get("lon");
 
-  if (!city) {
-    return NextResponse.json({ error: "Missing required query parameter: city" }, { status: 400 });
+  let query: string | null = null;
+
+  if (latParam !== null && lonParam !== null) {
+    const lat = Number(latParam);
+    const lon = Number(lonParam);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return NextResponse.json({ error: "Invalid latitude or longitude." }, { status: 400 });
+    }
+
+    query = `${lat},${lon}`;
+  } else if (city) {
+    query = city;
+  }
+
+  if (!query) {
+    return NextResponse.json(
+      { error: "Missing required query parameter: city or lat/lon." },
+      { status: 400 },
+    );
   }
 
   const baseUrl = process.env.CLIMATE_BACKEND_URL ?? "https://weather-backend-wk9f.onrender.com";
-  const endpoint = new URL(`/predict/${encodeURIComponent(city)}`, baseUrl);
+  const endpoint = new URL(`/predict/${encodeURIComponent(query)}`, baseUrl);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
+  const timeout = setTimeout(() => controller.abort(), 30_000);
 
   try {
     const res = await fetch(endpoint, {

@@ -1,9 +1,14 @@
 "use client";
 
+import { WeatherIcon } from "@/components/WeatherIcon";
+import { formatHumidityPct, formatTemperatureC } from "@/lib/format";
+import { getWeatherCodeInfo } from "@/lib/weatherCodes";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
 export default function Home() {
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-10 border-b border-black/5 bg-sky-200/95 backdrop-blur supports-[backdrop-filter]:bg-sky-200/70 dark:border-white/10 dark:bg-sky-900/30">
+      <header className="sticky top-0 z-10 border-b border-black/5 bg-sky-200/95 backdrop-blur supports-backdrop-filter:bg-sky-200/70 dark:border-white/10 dark:bg-sky-900/30">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex flex-col">
             <span className="text-sm font-semibold tracking-tight text-black/90 dark:text-white/90">
@@ -33,11 +38,6 @@ export default function Home() {
     </div>
   );
 }
-
-import { WeatherIcon } from "@/components/WeatherIcon";
-import { formatHumidityPct, formatTemperatureC } from "@/lib/format";
-import { getWeatherCodeInfo } from "@/lib/weatherCodes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type PredictResponse = {
   city: string;
@@ -138,24 +138,45 @@ function severityClasses(sev: RiskSeverity): { border: string; bg: string; text:
   }
 }
 
+type SearchRequest =
+  | { type: "city"; city: string }
+  | { type: "location"; lat: number; lon: number };
+
 function WeatherApp() {
   const [query, setQuery] = useState("Kolkata");
   const [data, setData] = useState<PredictResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lon: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const queryRef = useRef(query);
+  const [isRequestingLocation, setIsRequestingLocation] = useState(false);
+  const lastSearchRef = useRef<SearchRequest>({ type: "city", city: "Kolkata" });
 
   const currentInfo = useMemo(() => {
     // Backend response doesn't include a weather code, so we show a neutral label.
     return data ? getWeatherCodeInfo(2) : null;
   }, [data]);
 
-  const runSearch = useCallback(async (city: string) => {
+  const runSearch = useCallback(async (search: SearchRequest) => {
     setError(null);
+    setLocationError(null);
     setIsLoading(true);
 
+    lastSearchRef.current = search;
+    if (search.type === "location") {
+      setUserLocation({ lat: search.lat, lon: search.lon });
+    }
+
+    const params = new URLSearchParams();
+    if (search.type === "city") {
+      params.set("city", search.city);
+    } else {
+      params.set("lat", String(search.lat));
+      params.set("lon", String(search.lon));
+    }
+
     try {
-      const res = await fetch(`/api/predict?city=${encodeURIComponent(city)}`, {
+      const res = await fetch(`/api/predict?${params.toString()}`, {
         headers: { accept: "application/json" },
       });
       const json = (await res.json()) as PredictResponse | { error: string };
@@ -172,25 +193,62 @@ function WeatherApp() {
       setError(err instanceof Error ? err.message : "Unexpected error.");
     } finally {
       setIsLoading(false);
+      if (search.type === "location") {
+        setIsRequestingLocation(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    queryRef.current = query;
+    lastSearchRef.current = { type: "city", city: query };
   }, [query]);
 
   useEffect(() => {
-    void runSearch(queryRef.current);
+    void runSearch(lastSearchRef.current);
     const interval = setInterval(() => {
-      void runSearch(queryRef.current);
+      void runSearch(lastSearchRef.current);
     }, 60_000);
 
     return () => clearInterval(interval);
   }, [runSearch]);
 
+  async function handleUseMyLocation() {
+    if (!("geolocation" in navigator)) {
+      setLocationError("Geolocation is not supported in this browser.");
+      return;
+    }
+
+    setLocationError(null);
+    setIsRequestingLocation(true);
+
+    let position: GeolocationPosition | null = null;
+
+    try {
+      position = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0,
+        });
+      });
+    } catch (err) {
+      setIsRequestingLocation(false);
+      if (err instanceof Error) {
+        setLocationError(err.message || "Unable to fetch your location.");
+      } else {
+        setLocationError("Unable to fetch your location.");
+      }
+      return;
+    }
+
+    const lat = position.coords.latitude;
+    const lon = position.coords.longitude;
+    await runSearch({ type: "location", lat, lon });
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    await runSearch(query);
+    await runSearch({ type: "city", city: query });
   }
 
   return (
@@ -207,7 +265,7 @@ function WeatherApp() {
             Check today’s conditions and climate risk signals
           </h1>
           <p className="mt-1 text-sm text-black/60 dark:text-white/60">
-            Powered by your prediction API. Start with Kolkata or search any city.
+            Powered by your prediction API. Start with Kolkata, search any city, or use My location.
           </p>
 
           <form onSubmit={onSubmit} className="mt-5 flex flex-col gap-3 sm:flex-row">
@@ -241,13 +299,49 @@ function WeatherApp() {
                 type="button"
                 onClick={() => {
                   setQuery(c);
-                  void runSearch(c);
+                  void runSearch({ type: "city", city: c });
                 }}
                 className="rounded-full border border-black/10 bg-sky-200/80 px-3 py-1.5 text-xs font-medium text-black/80 shadow-sm transition hover:-translate-y-0.5 hover:bg-sky-200/95 hover:text-black dark:border-white/15 dark:bg-white/8 dark:text-white/80 dark:hover:bg-white/14 dark:hover:text-white"
               >
                 {c}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={handleUseMyLocation}
+              disabled={isRequestingLocation}
+              className="rounded-full border border-black/10 bg-sky-900/10 px-3 py-1.5 text-xs font-medium text-black/80 shadow-sm transition hover:-translate-y-0.5 hover:bg-sky-900/15 hover:text-black disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-white/10 dark:text-white/80 dark:hover:bg-white/15"
+            >
+              {isRequestingLocation ? "Locating…" : "My location"}
+            </button>
+          </div>
+
+          <div className="mt-4 rounded-3xl border border-black/10 bg-white/80 p-4 text-sm text-black/80 shadow-sm dark:border-white/15 dark:bg-sky-900/20 dark:text-white/80">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-black/50 dark:text-white/50">
+                  My current location
+                </p>
+                <p className="mt-1 text-sm text-black/75 dark:text-white/75">
+                  {userLocation
+                    ? "Searching using your device location." 
+                    : "Tap My location to search nearby using your device coordinates."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleUseMyLocation}
+                disabled={isRequestingLocation}
+                className="rounded-2xl border border-black/10 bg-sky-200/90 px-3 py-2 text-xs font-semibold text-black/80 transition hover:bg-sky-200/95 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-sky-900/30 dark:text-white/80 dark:hover:bg-sky-900/40"
+              >
+                {userLocation ? "Refresh location" : "Use location"}
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-black/55 dark:text-white/55">
+              {locationError
+                ? locationError
+                : "Use your device location for more accurate hyperlocal predictions."}
+            </p>
           </div>
 
           {error ? (
@@ -259,11 +353,12 @@ function WeatherApp() {
       </section>
 
       {data ? (
-        <section className="grid gap-4 lg:grid-cols-5">
-          <div className="lg:col-span-3">
-            <div className="relative overflow-hidden rounded-3xl border border-black/10 bg-sky-200/90 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
-              <WeatherScene cloudCoverPct={data.current_weather?.cloud_cover_pct ?? null} />
-              <div className="relative z-10 flex items-start justify-between gap-4">
+        <>
+          <section className="grid gap-4 lg:grid-cols-5">
+            <div className="lg:col-span-3">
+              <div className="relative overflow-hidden rounded-3xl border border-black/10 bg-sky-200/90 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
+                <WeatherScene cloudCoverPct={data.current_weather?.cloud_cover_pct ?? null} />
+                <div className="relative z-10 flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
                     Current conditions
@@ -452,6 +547,7 @@ function WeatherApp() {
             </div>
           </div>
         </section>
+        </>
       ) : (
         <div className="rounded-3xl border border-dashed border-black/10 bg-sky-200/90 p-10 text-center text-sm text-black/60 shadow-sm backdrop-blur dark:border-white/15 dark:bg-sky-900/15 dark:text-white/50">
           <div className="mx-auto max-w-md">
@@ -572,11 +668,11 @@ function WeatherScene({ cloudCoverPct }: { cloudCoverPct: number | null }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-0">
       {/* soft overlay so content stays readable */}
-      <div className="absolute inset-0 bg-gradient-to-b from-white/55 via-white/20 to-transparent dark:from-black/40 dark:via-black/10" />
+      <div className="absolute inset-0 bg-linear-to-b from-white/55 via-white/20 to-transparent dark:from-black/40 dark:via-black/10" />
 
       {variant === "sunrise" ? (
         <>
-          <div className="absolute inset-0 bg-gradient-to-r from-orange-400/12 via-rose-400/10 to-sky-400/10 dark:from-orange-300/10 dark:via-fuchsia-300/8 dark:to-sky-300/8" />
+          <div className="absolute inset-0 bg-linear-to-r from-orange-400/12 via-rose-400/10 to-sky-400/10 dark:from-orange-300/10 dark:via-fuchsia-300/8 dark:to-sky-300/8" />
           <div className="ws-float absolute -bottom-20 -left-20 h-56 w-56 rounded-full bg-orange-300/25 blur-3xl dark:bg-orange-300/14" />
           <div className="absolute bottom-12 left-10 flex h-28 w-28 items-center justify-center rounded-full bg-orange-300/20 shadow-[0_0_80px_rgba(251,146,60,0.25)] dark:bg-orange-300/12">
             <div className="ws-sun-halo absolute inset-0 rounded-full bg-white/10" />
@@ -589,7 +685,7 @@ function WeatherScene({ cloudCoverPct }: { cloudCoverPct: number | null }) {
 
       {variant === "noon" ? (
         <>
-          <div className="absolute inset-0 bg-gradient-to-r from-sky-400/10 via-blue-400/8 to-fuchsia-400/8 dark:from-sky-300/10 dark:via-blue-300/8 dark:to-fuchsia-300/8" />
+          <div className="absolute inset-0 bg-linear-to-r from-sky-400/10 via-blue-400/8 to-fuchsia-400/8 dark:from-sky-300/10 dark:via-blue-300/8 dark:to-fuchsia-300/8" />
           <div className="ws-float absolute -top-12 -right-12 h-44 w-44 rounded-full bg-amber-300/22 blur-3xl dark:bg-amber-300/14" />
           <div className="absolute top-8 right-12 flex h-24 w-24 items-center justify-center rounded-full bg-amber-300/30 shadow-[0_0_90px_rgba(251,191,36,0.30)] dark:bg-amber-200/15">
             <div className="ws-sun-halo absolute inset-0 rounded-full bg-white/10" />
@@ -602,7 +698,7 @@ function WeatherScene({ cloudCoverPct }: { cloudCoverPct: number | null }) {
 
       {variant === "sunset" ? (
         <>
-          <div className="absolute inset-0 bg-gradient-to-l from-fuchsia-500/10 via-rose-500/10 to-amber-400/12 dark:from-fuchsia-300/10 dark:via-rose-300/10 dark:to-amber-300/10" />
+          <div className="absolute inset-0 bg-linear-to-l from-fuchsia-500/10 via-rose-500/10 to-amber-400/12 dark:from-fuchsia-300/10 dark:via-rose-300/10 dark:to-amber-300/10" />
           <div className="ws-float absolute -bottom-24 -right-24 h-64 w-64 rounded-full bg-rose-400/18 blur-3xl dark:bg-rose-300/12" />
           <div className="absolute bottom-12 right-10 flex h-20 w-20 items-center justify-center rounded-full bg-rose-300/20 shadow-[0_0_75px_rgba(244,63,94,0.22)] dark:bg-rose-300/12">
             <div className="ws-sun-halo absolute inset-0 rounded-full bg-white/10" />
@@ -618,13 +714,13 @@ function WeatherScene({ cloudCoverPct }: { cloudCoverPct: number | null }) {
           <Cloud className="ws-cloud-drift-1 absolute top-10 -left-40 opacity-70" />
           <Cloud className="ws-cloud-drift-2 absolute top-20 -left-64 opacity-55" />
           <Cloud className="ws-cloud-drift-3 absolute top-2 -left-80 opacity-35 scale-75" />
-          <div className="absolute inset-0 bg-gradient-to-b from-slate-100/10 via-slate-200/5 to-transparent dark:from-slate-900/30 dark:via-slate-900/10 dark:to-transparent" />
+          <div className="absolute inset-0 bg-linear-to-b from-slate-100/10 via-slate-200/5 to-transparent dark:from-slate-900/30 dark:via-slate-900/10 dark:to-transparent" />
         </>
       ) : null}
 
       {variant === "night" ? (
         <>
-          <div className="absolute inset-0 bg-gradient-to-b from-indigo-950/30 via-transparent to-transparent dark:from-indigo-950/35" />
+          <div className="absolute inset-0 bg-linear-to-b from-indigo-950/30 via-transparent to-transparent dark:from-indigo-950/35" />
           <Star className="ws-twinkle absolute top-10 left-10 opacity-70" />
           <Star className="ws-twinkle absolute top-16 left-1/2 opacity-50 [animation-delay:700ms]" />
           <Star className="ws-twinkle absolute top-6 right-24 opacity-60 [animation-delay:1200ms]" />
@@ -664,8 +760,8 @@ function Star({ className }: { className?: string }) {
 
 function Meteor({ className }: { className?: string }) {
   return (
-    <div className={["h-0.5 w-28 origin-top-right -rotate-[20deg] blur-[0.2px]", className ?? ""].join(" ")}>
-      <div className="h-full w-full rounded-full bg-gradient-to-l from-white/0 via-white/60 to-white/95 shadow-[0_0_22px_rgba(255,255,255,0.22)]" />
+    <div className={['h-0.5 w-28 origin-top-right rotate-[-20deg] blur-[0.2px]', className ?? ''].join(' ')}>
+      <div className="h-full w-full rounded-full bg-linear-to-l from-white/0 via-white/60 to-white/95 shadow-[0_0_22px_rgba(255,255,255,0.22)]" />
     </div>
   );
 }
@@ -766,3 +862,5 @@ function Legend() {
     </div>
   );
 }
+
+

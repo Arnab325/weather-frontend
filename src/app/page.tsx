@@ -2,6 +2,8 @@
 
 import { WeatherIcon } from "@/components/WeatherIcon";
 import { formatHumidityPct, formatTemperatureC } from "@/lib/format";
+import type { PredictPayload } from "@/lib/predictNormalize";
+import { isRainLikely } from "@/lib/rainfallProbability";
 import { getWeatherCodeInfo } from "@/lib/weatherCodes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -18,7 +20,7 @@ export default function Home() {
           </div>
           <a
             className="text-xs font-medium text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white"
-            href="https://weather-backend-wk9f.onrender.com/"
+            href="https://weather-backend-2-112k.onrender.com/"
             target="_blank"
             rel="noreferrer"
           >
@@ -39,41 +41,7 @@ export default function Home() {
   );
 }
 
-type PredictResponse = {
-  city: string;
-  location?: {
-    lat: number;
-    lon: number;
-  };
-  current_weather?: {
-    temperature_C: number;
-    feels_like_C?: number;
-    humidity_pct: number;
-    pressure_hPa: number;
-    cloud_cover_pct: number;
-    wind?: {
-      speed_ms?: number;
-      direction_deg?: number;
-    };
-    dew_point_C?: number;
-    visibility_km?: number;
-    uv_index?: number;
-    precip_mm?: number;
-    solar_radiation_Wm2?: number;
-  };
-  rain?: { "probability_%": number; prediction: number };
-  thunderstorm?: { "probability_%": number };
-  heat_risk?: { score: number; level: string };
-  air_pollution?: { score: number; category: string };
-  air_gases?: {
-    co: number;
-    no2: number;
-    o3: number;
-    so2: number;
-    pm2_5: number;
-    pm10: number;
-  };
-};
+type PredictResponse = PredictPayload;
 
 function safeNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -179,11 +147,13 @@ function WeatherApp() {
       const res = await fetch(`/api/predict?${params.toString()}`, {
         headers: { accept: "application/json" },
       });
-      const json = (await res.json()) as PredictResponse | { error: string };
+      const json = (await res.json()) as PredictResponse | { error?: string };
 
       if (!res.ok) {
         setData(null);
-        setError("error" in json ? json.error : "Request failed.");
+        const message =
+          "error" in json && typeof json.error === "string" ? json.error : "Request failed.";
+        setError(message);
         return;
       }
 
@@ -415,8 +385,14 @@ function WeatherApp() {
                   }
                 />
                 <WindMetric
-                  windSpeedMs={safeNumber(data.current_weather?.wind?.speed_ms)}
-                  windDirectionDeg={safeNumber(data.current_weather?.wind?.direction_deg)}
+                  windSpeedMs={
+                    safeNumber(data.current_weather?.wind?.speed_ms) ??
+                    safeNumber(data.current_weather?.wind_speed_ms)
+                  }
+                  windDirectionDeg={
+                    safeNumber(data.current_weather?.wind?.direction_deg) ??
+                    safeNumber(data.current_weather?.wind_direction_deg)
+                  }
                 />
                 <Metric
                   label="Dew point"
@@ -467,86 +443,93 @@ function WeatherApp() {
                   }
                 />
               </div>
-            </div>
-          </div>
+              </div>
 
-          <div className="lg:col-span-2">
-            <div className="rounded-3xl border border-black/10 bg-white/40 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
-              <div className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
-                Predicted risk
-              </div>
-              <div className="mt-4 grid grid-cols-1 gap-3">
-                <RiskRow
-                  label="Rain"
-                  severity={
-                    safeNumber(data.rain?.["probability_%"]) === null
-                      ? "unknown"
-                      : severityFromPercent(data.rain!["probability_%"])
-                  }
-                  value={
-                    safeNumber(data.rain?.["probability_%"]) === null
-                      ? "—"
-                      : `${data.rain!["probability_%"].toFixed(2)}% · ${data.rain?.prediction === 1 ? "Likely" : "Unlikely"}`
-                  }
-                />
-                <RiskRow
-                  label="Thunderstorm"
-                  severity={
-                    safeNumber(data.thunderstorm?.["probability_%"]) === null
-                      ? "unknown"
-                      : severityFromPercent(data.thunderstorm!["probability_%"])
-                  }
-                  value={
-                    safeNumber(data.thunderstorm?.["probability_%"]) === null
-                      ? "—"
-                      : `${data.thunderstorm!["probability_%"].toFixed(2)}%`
-                  }
-                />
-                <RiskRow
-                  label="Heat risk"
-                  severity={data.heat_risk?.level ? normalizeSeverity(data.heat_risk.level) : "unknown"}
-                  value={
-                    safeNumber(data.heat_risk?.score) === null
-                      ? "—"
-                      : `${data.heat_risk!.level} (score: ${data.heat_risk!.score})`
-                  }
-                />
-                <RiskRow
-                  label="Air pollution"
-                  severity={data.air_pollution?.category ? severityFromAirCategory(data.air_pollution.category) : "unknown"}
-                  value={
-                    safeNumber(data.air_pollution?.score) === null
-                      ? "—"
-                      : `${data.air_pollution!.category} (score: ${data.air_pollution!.score})`
-                  }
-                />
-              </div>
+              <LstmForecastSection
+                days={data.lstm_forecast?.next_3_days_rainfall_mm ?? []}
+                probabilities={data.lstm_forecast?.next_3_days_rain_probability_pct ?? []}
+                error={data.lstm_error}
+                isLoading={isLoading}
+              />
             </div>
 
-            <div className="mt-4 rounded-3xl border border-black/10 bg-sky-200/90 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/10 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
-                    Gas limits
-                  </div>
-                  <div className="mt-1 text-sm text-black/60 dark:text-white/60">
-                    Live pollutant readings with simple thresholds.
-                  </div>
+            <div className="lg:col-span-2">
+              <div className="rounded-3xl border border-black/10 bg-white/40 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/5 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
+                <div className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
+                  Predicted risk
                 </div>
-                <Legend />
+                <div className="mt-4 grid grid-cols-1 gap-3">
+                  <RiskRow
+                    label="Rain"
+                    severity={
+                      safeNumber(data.rain?.probability_pct) === null
+                        ? "unknown"
+                        : severityFromPercent(data.rain!.probability_pct)
+                    }
+                    value={
+                      safeNumber(data.rain?.probability_pct) === null
+                        ? "—"
+                        : `${data.rain!.probability_pct.toFixed(2)}% · ${data.rain?.prediction === 1 ? "Likely" : "Unlikely"}`
+                    }
+                  />
+                  <RiskRow
+                    label="Thunderstorm"
+                    severity={
+                      safeNumber(data.thunderstorm?.probability_pct) === null
+                        ? "unknown"
+                        : severityFromPercent(data.thunderstorm!.probability_pct)
+                    }
+                    value={
+                      safeNumber(data.thunderstorm?.probability_pct) === null
+                        ? "—"
+                        : `${data.thunderstorm!.probability_pct.toFixed(2)}%`
+                    }
+                  />
+                  <RiskRow
+                    label="Heat risk"
+                    severity={data.heat_risk?.level ? normalizeSeverity(data.heat_risk.level) : "unknown"}
+                    value={
+                      safeNumber(data.heat_risk?.score) === null
+                        ? "—"
+                        : `${data.heat_risk!.level} (score: ${data.heat_risk!.score})`
+                    }
+                  />
+                  <RiskRow
+                    label="Air pollution"
+                    severity={data.air_pollution?.category ? severityFromAirCategory(data.air_pollution.category) : "unknown"}
+                    value={
+                      safeNumber(data.air_pollution?.score) === null
+                        ? "—"
+                        : `${data.air_pollution!.category} (score: ${data.air_pollution!.score})`
+                    }
+                  />
+                </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-2">
-                <GasRow name="CO" unit="µg/m³" value={safeNumber(data.air_gases?.co)} thresholds={{ greenMax: 4400, yellowMax: 9400 }} />
-                <GasRow name="NO₂" unit="µg/m³" value={safeNumber(data.air_gases?.no2)} thresholds={{ greenMax: 53, yellowMax: 100 }} />
-                <GasRow name="O₃" unit="µg/m³" value={safeNumber(data.air_gases?.o3)} thresholds={{ greenMax: 100, yellowMax: 160 }} />
-                <GasRow name="SO₂" unit="µg/m³" value={safeNumber(data.air_gases?.so2)} thresholds={{ greenMax: 35, yellowMax: 75 }} />
-                <GasRow name="PM2.5" unit="µg/m³" value={safeNumber(data.air_gases?.pm2_5)} thresholds={{ greenMax: 12, yellowMax: 35.4 }} />
-                <GasRow name="PM10" unit="µg/m³" value={safeNumber(data.air_gases?.pm10)} thresholds={{ greenMax: 54, yellowMax: 154 }} />
+              <div className="mt-4 rounded-3xl border border-black/10 bg-sky-200/90 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-md ring-1 ring-black/10 dark:border-white/15 dark:bg-sky-900/30 dark:ring-white/10 sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
+                      Gas limits
+                    </div>
+                    <div className="mt-1 text-sm text-black/60 dark:text-white/60">
+                      Live pollutant readings with simple thresholds.
+                    </div>
+                  </div>
+                  <Legend />
+                </div>
+
+                <div className="mt-4 grid grid-cols-1 gap-2">
+                  <GasRow name="CO" unit="µg/m³" value={safeNumber(data.air_gases?.co)} thresholds={{ greenMax: 4400, yellowMax: 9400 }} />
+                  <GasRow name="NO₂" unit="µg/m³" value={safeNumber(data.air_gases?.no2)} thresholds={{ greenMax: 53, yellowMax: 100 }} />
+                  <GasRow name="O₃" unit="µg/m³" value={safeNumber(data.air_gases?.o3)} thresholds={{ greenMax: 100, yellowMax: 160 }} />
+                  <GasRow name="SO₂" unit="µg/m³" value={safeNumber(data.air_gases?.so2)} thresholds={{ greenMax: 35, yellowMax: 75 }} />
+                  <GasRow name="PM2.5" unit="µg/m³" value={safeNumber(data.air_gases?.pm2_5)} thresholds={{ greenMax: 12, yellowMax: 35.4 }} />
+                  <GasRow name="PM10" unit="µg/m³" value={safeNumber(data.air_gases?.pm10)} thresholds={{ greenMax: 54, yellowMax: 154 }} />
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
         </>
       ) : (
         <div className="rounded-3xl border border-dashed border-black/10 bg-sky-200/90 p-10 text-center text-sm text-black/60 shadow-sm backdrop-blur dark:border-white/15 dark:bg-sky-900/15 dark:text-white/50">
@@ -863,4 +846,162 @@ function Legend() {
   );
 }
 
+function getRainfallSeverity(rainfall: number): RiskSeverity {
+  if (rainfall < 2.5) return "low";
+  if (rainfall < 10) return "med";
+  return "high";
+}
 
+function lstmDayLabel(index: number): string {
+  const labels = ["Day 1", "Day 2", "Day 3"];
+  return labels[index] ?? `Day ${index + 1}`;
+}
+
+function LstmForecastSection({
+  days,
+  probabilities,
+  error,
+  isLoading,
+}: {
+  days: number[];
+  probabilities: number[];
+  error?: string;
+  isLoading: boolean;
+}) {
+  const avgChance =
+    probabilities.length > 0
+      ? probabilities.reduce((sum, pct) => sum + pct, 0) / probabilities.length
+      : null;
+  const avgRainfall =
+    days.length > 0 ? days.reduce((sum, rainfall) => sum + rainfall, 0) / days.length : null;
+  const forecastCount = Math.max(days.length, probabilities.length);
+
+  return (
+    <div className="relative z-10 mt-6 overflow-hidden rounded-3xl border border-indigo-500/15 bg-linear-to-br from-indigo-500/10 via-sky-200/90 to-sky-100/90 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.08)] ring-1 ring-indigo-500/10 backdrop-blur-md dark:border-indigo-400/20 dark:from-indigo-500/15 dark:via-sky-900/40 dark:to-sky-950/30 dark:ring-indigo-400/15 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="inline-flex items-center gap-2">
+            <span className="rounded-full bg-indigo-600/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-900 dark:bg-indigo-400/20 dark:text-indigo-100">
+              LSTM
+            </span>
+            <span className="text-xs font-medium uppercase tracking-wide text-black/50 dark:text-white/50">
+              3-day rainfall forecast
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+            LSTM-predicted rainfall amount and rain chance for the next three days.
+          </p>
+        </div>
+        {avgChance !== null || avgRainfall !== null ? (
+          <div className="flex gap-2">
+            {avgRainfall !== null ? (
+              <div className="rounded-2xl border border-black/10 bg-white/60 px-3 py-2 text-right dark:border-white/15 dark:bg-white/5">
+                <div className="text-[10px] font-medium uppercase tracking-wide text-black/45 dark:text-white/45">
+                  Avg rain
+                </div>
+                <div className="text-lg font-bold tabular-nums text-sky-950 dark:text-sky-100">
+                  {avgRainfall.toFixed(1)} mm
+                </div>
+              </div>
+            ) : null}
+            {avgChance !== null ? (
+              <div className="rounded-2xl border border-black/10 bg-white/60 px-3 py-2 text-right dark:border-white/15 dark:bg-white/5">
+                <div className="text-[10px] font-medium uppercase tracking-wide text-black/45 dark:text-white/45">
+                  Avg chance
+                </div>
+                <div className="text-lg font-bold tabular-nums text-sky-950 dark:text-sky-100">
+                  {avgChance.toFixed(0)}%
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {isLoading ? (
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-36 animate-pulse rounded-2xl border border-black/10 bg-sky-200/70 dark:border-white/10 dark:bg-sky-900/25"
+            />
+          ))}
+        </div>
+      ) : error ? (
+        <div className="mt-5 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm text-amber-950 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-100">
+          <p className="font-medium">LSTM forecast unavailable</p>
+          <p className="mt-1 text-xs opacity-90">{error}</p>
+        </div>
+      ) : forecastCount === 0 ? (
+        <div className="mt-5 rounded-2xl border border-black/10 bg-sky-200/95 p-4 text-center text-sm text-black/60 dark:border-white/15 dark:bg-sky-900/20 dark:text-white/60">
+          <p>No LSTM forecast data in this response.</p>
+          <p className="mt-1 text-xs text-black/50 dark:text-white/50">
+            Point the frontend at an API build that loads{" "}
+            <code className="rounded bg-black/5 px-1 py-0.5 dark:bg-white/10">weather_lstm_model.keras</code>.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {Array.from({ length: forecastCount }, (_, index) => (
+            <RainfallCard
+              key={index}
+              dayLabel={lstmDayLabel(index)}
+              rainfall={days[index]}
+              rainProbabilityPct={probabilities[index]}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RainfallCard({
+  dayLabel,
+  rainfall,
+  rainProbabilityPct,
+}: {
+  dayLabel: string;
+  rainfall?: number;
+  rainProbabilityPct?: number;
+}) {
+  const rainfallSeverity = rainfall === undefined ? null : getRainfallSeverity(rainfall);
+  const likely = rainProbabilityPct !== undefined && isRainLikely(rainProbabilityPct);
+  const c = severityClasses(likely ? "high" : rainfallSeverity ?? "unknown");
+
+  return (
+    <div
+      className={[
+        "flex min-h-36 flex-col rounded-2xl border px-3 py-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md",
+        c.border,
+        c.bg,
+      ].join(" ")}
+    >
+      <div className={["text-xs font-semibold uppercase tracking-wide", c.text].join(" ")}>
+        {dayLabel}
+      </div>
+
+      <div className="mt-3 flex items-end gap-1">
+        <span className={["text-4xl font-bold tabular-nums leading-none", c.text].join(" ")}>
+          {rainfall === undefined ? "—" : rainfall.toFixed(1)}
+        </span>
+        <span className={["pb-1 text-xs font-semibold", c.text].join(" ")}>mm</span>
+      </div>
+      <div className={["mt-1 text-[10px] font-medium uppercase tracking-wide", c.text].join(" ")}>
+        Predicted rainfall
+      </div>
+
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+        <span className={["rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide", c.badge].join(" ")}>
+          {rainfallSeverity ?? "unknown"}
+        </span>
+        <span className={["text-sm font-bold tabular-nums", c.text].join(" ")}>
+          {rainProbabilityPct === undefined ? "—" : `${rainProbabilityPct.toFixed(0)}%`}
+        </span>
+      </div>
+      <div className={["mt-1 text-[10px] font-medium uppercase tracking-wide", c.text].join(" ")}>
+        Rain chance
+      </div>
+    </div>
+  );
+}
